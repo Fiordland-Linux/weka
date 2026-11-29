@@ -64,6 +64,13 @@ def query(*cmd):
     return [line.strip() for line in r.stdout.splitlines() if line.strip()]
 
 
+def installed_packages():
+    names = query("pacman", "-Qq")
+    if names is None:
+        raise RuntimeError("could not list installed packages")
+    return set(names)
+
+
 def write(path, text):
     real = ROOT + path
     folder = os.path.dirname(real)
@@ -310,6 +317,35 @@ def switch_dm(unit):
     return before
 
 
+def remove_packages(names):
+    try:
+        have = installed_packages()
+    except RuntimeError:
+        return [], "could not list installed packages, so the old packages were not removed"
+    targets = sorted(set(names) & have)
+    if not targets:
+        return [], ""
+    if run("pacman", "-Ru", "--noconfirm", "--", *targets, check=False):
+        for q in targets:
+            code = run("pacman", "-Ru", "--noconfirm", "--", q, check=False)
+            if code:
+                out("log", f"could not remove {q}, pacman failed with code {code}")
+    try:
+        have = installed_packages()
+    except RuntimeError:
+        return [], "could not check which old packages were removed"
+    remaining = [q for q in targets if q in have]
+    if not remaining:
+        return [], ""
+    removable = query("pacman", "-Ru", "--print", "--print-format", "%n", "--", *remaining)
+    if removable is None:
+        return remaining, ""
+    needed = [q for q in remaining if q not in removable]
+    if needed:
+        out("log", "kept because installed packages still need them: " + ", ".join(needed))
+    return [q for q in remaining if q in removable], ""
+
+
 def apply_plan(sysm, p, keep, default, user):
     d = desktops.find(default)
     unit = plan.DM_UNITS[d["dm"]] + ".service"
@@ -330,19 +366,24 @@ def apply_plan(sysm, p, keep, default, user):
         before = switch_dm(unit)
         switched = True
     out("step", "remove")
-    if p["remove"]:
-        if run("pacman", "-Ru", "--noconfirm", "--", *p["remove"], check=False):
-            for q in p["remove"]:
-                run("pacman", "-Ru", "--noconfirm", "--", q, check=False)
-            installed = subprocess.check_output(["pacman", "-Qq"], text=True).splitlines()
-            remaining = sorted(set(p["remove"]).intersection(installed))
-            if remaining:
-                raise RuntimeError("Desktop changed, but these packages remain: " + ", ".join(remaining))
     if p["kept_apps"]:
-        installed = sysm.installed()
-        explicit = [q for q in p["kept_apps"] if q in installed]
-        if explicit:
-            run("pacman", "-D", "--asexplicit", "--", *explicit, check=False)
+        try:
+            have = installed_packages()
+        except RuntimeError:
+            have = set()
+        explicit = [q for q in p["kept_apps"] if q in have]
+        failed = len(explicit) != len(p["kept_apps"])
+        if explicit and run("pacman", "-D", "--asexplicit", "--", *explicit, check=False):
+            failed = True
+        if failed:
+            out("warn", "some kept apps could not be marked as installed on purpose, so a later orphan cleanup "
+                        "may offer to remove them")
+    if p["remove"]:
+        leftover, note = remove_packages(p["remove"])
+        if note:
+            out("warn", note)
+        if leftover:
+            out("leftover", " ".join(leftover))
     out("step", "verify")
     problems = []
     if not unit_exists(d["dm"]):
