@@ -1,10 +1,18 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
+import shutil
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -278,23 +286,474 @@ class Policy(unittest.TestCase):
         self.assertNotIn("org.freedesktop.policykit.imply", ann)
 
 
+SHIM = r"""#!{python}
+import json
+import os
+import sys
+import time
+
+STATE = {state!r}
+ROOT = {root!r}
+ALIAS = ROOT + "/etc/systemd/system/display-manager.service"
+name = os.path.basename(sys.argv[0])
+args = sys.argv[1:]
+with open(STATE) as f:
+    st = json.load(f)
+st["calls"].append([name, *args])
+
+
+def done(code=0):
+    with open(STATE, "w") as f:
+        json.dump(st, f)
+    sys.exit(code)
+
+
+if name == "snapper":
+    if st.get("hold"):
+        with open(st["hold"], "w") as f:
+            f.write(str(os.getppid()))
+        while os.path.exists(st["hold"]):
+            time.sleep(0.01)
+    mode = st.get("snapper", "ok")
+    if mode == "fail":
+        print("creating snapshot failed", file=sys.stderr)
+        done(1)
+    num = {{"ok": "7", "zero": "0", "junk": "7 ok", "nodir": "8"}}[mode]
+    if mode in ("ok", "zero", "junk"):
+        os.makedirs(f"{{ROOT}}/.snapshots/{{num}}/snapshot", exist_ok=True)
+    print(num)
+    done()
+if name == "systemctl":
+    if args == ["daemon-reload"]:
+        done()
+    mode = st.get("systemctl", "ok")
+    if mode == "drop" and os.path.lexists(ALIAS):
+        os.unlink(ALIAS)
+    if mode in ("fail", "drop"):
+        done(1)
+    if mode == "ok":
+        if os.path.lexists(ALIAS):
+            os.unlink(ALIAS)
+        os.symlink("/usr/lib/systemd/system/" + args[-1], ALIAS)
+    done()
+have = set(st["installed"])
+targets = args[args.index("--") + 1:] if "--" in args else []
+if args[0] == "-Qq":
+    st["qq"] = st.get("qq", 0) + 1
+    if st["qq"] in st.get("qq_fail", []):
+        done(1)
+    print("\n".join(sorted(have)))
+    done()
+if args[0] in ("-Syu", "-Syuu"):
+    if st.get("install_fail"):
+        done(1)
+    st["installed"] = sorted(have | set(targets))
+    done()
+if args[0] == "-D":
+    st["explicit"] = st.get("explicit", []) + targets
+    done(st.get("mark_rc", 0))
+if args[0] == "-Ru" and "--print" in args:
+    if st.get("print_fail"):
+        done(1)
+    print("\n".join(t for t in targets if t not in st.get("needed", [])))
+    done()
+if args[0] == "-Ru":
+    if set(targets) & set(st.get("stuck", [])):
+        print("error: failed to commit transaction")
+        done(1)
+    gone = {{t for t in targets if t not in st.get("needed", [])}}
+    st["installed"] = sorted(have - gone)
+    for path in st.get("unlink_on_remove", []):
+        if os.path.exists(ROOT + path):
+            os.unlink(ROOT + path)
+    done()
+done(64)
+"""
+
+
+class FakeSys:
+    def __init__(self, root):
+        self.root = root
+
+    def exists(self, path):
+        return os.path.exists(self.root + path)
+
+
+def touch(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w").close()
+
+
+class Sandbox(unittest.TestCase):
+    PLAN = {"install": ["sddm", "plasma-desktop"], "switch_dm": True, "kept_apps": {}, "remove": ["gnome-shell", "mutter"]}
+    INSTALLED = ["gdm", "gnome-shell", "mutter", "nautilus", "pacman"]
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.root = os.path.join(self.tmp, "root")
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        os.makedirs(self.root + "/etc/systemd/system")
+        for unit in ("sddm", "gdm"):
+            touch(f"{self.root}/usr/lib/systemd/system/{unit}.service")
+        touch(self.root + "/usr/share/wayland-sessions/plasma.desktop")
+        touch(self.root + helper.SNAPPER_CONFIG)
+        os.symlink("/usr/lib/systemd/system/gdm.service", self.root + helper.ALIAS)
+        self.state = os.path.join(self.tmp, "state.json")
+        self.set(calls=[], installed=self.INSTALLED)
+        shim = os.path.join(self.tmp, "shim")
+        with open(shim, "w") as f:
+            f.write(SHIM.format(python=sys.executable, state=self.state, root=self.root))
+        os.chmod(shim, 0o755)
+        for name in ("pacman", "snapper", "systemctl"):
+            os.symlink(shim, os.path.join(self.bin, name))
+        for target, attr, value in ((helper, "ROOT", self.root), (helper, "SAFE_PATH", self.bin)):
+            patcher = mock.patch.object(target, attr, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {"PATH": self.bin})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def set(self, **kw):
+        st = {}
+        if os.path.exists(self.state):
+            with open(self.state) as f:
+                st = json.load(f)
+        st.update(kw)
+        with open(self.state, "w") as f:
+            json.dump(st, f)
+
+    def get(self, key, default=None):
+        with open(self.state) as f:
+            return json.load(f).get(key, default)
+
+    def calls(self, name=None):
+        return [c for c in self.get("calls") if name is None or c[0] == name]
+
+    def apply(self, **kw):
+        p = {**self.PLAN, **kw}
+        buf = io.StringIO()
+        self.error = None
+        with contextlib.redirect_stdout(buf):
+            try:
+                helper.apply_plan(FakeSys(self.root), p, {"plasma": None}, "plasma", "tester")
+            except RuntimeError as e:
+                self.error = str(e)
+        self.lines = [line.split("\t", 1) for line in buf.getvalue().splitlines()]
+        self.assertTrue(all(len(x) == 2 for x in self.lines))
+        return self.error
+
+    def kind(self, kind):
+        return [t for k, t in self.lines if k == kind]
+
+    def alias(self):
+        return os.readlink(self.root + helper.ALIAS) if os.path.lexists(self.root + helper.ALIAS) else None
+
+    def removed(self):
+        return any(c[:2] == ["pacman", "-Ru"] and "--print" not in c for c in self.calls())
+
+
+class Shims(Sandbox):
+    def test_only_shims_are_reachable(self):
+        for name in ("pacman", "snapper", "systemctl"):
+            self.assertEqual(os.path.dirname(shutil.which(name, path=helper.env()["PATH"])), self.bin)
+
+    def test_happy_path(self):
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.kind("done"), ["plasma"])
+        self.assertEqual(self.kind("snapshot"), ["7"])
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/sddm.service")
+        self.assertEqual(self.kind("leftover"), [])
+        self.assertEqual(self.kind("warn"), [])
+        self.assertNotIn("gnome-shell", self.get("installed"))
+
+
+class Snapshot(Sandbox):
+    def test_verified_number_reported_before_any_change(self):
+        self.apply()
+        self.assertEqual(self.kind("snapshot"), ["7"])
+        names = [c[0] for c in self.calls()]
+        self.assertEqual(names[0], "snapper")
+        self.assertIn("--print-number", self.calls("snapper")[0])
+        self.assertLess(self.lines.index(["snapshot", "7"]), self.lines.index(["step", "install"]))
+
+    def aborted(self):
+        self.assertIn("could not take a recovery snapshot, nothing was changed", self.error)
+        self.assertEqual(self.calls("pacman"), [])
+        self.assertEqual(self.calls("systemctl"), [])
+        self.assertEqual(self.kind("snapshot"), [])
+        self.assertEqual(self.kind("done"), [])
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/gdm.service")
+
+    def test_snapper_failure_aborts(self):
+        self.set(snapper="fail")
+        self.apply()
+        self.aborted()
+        self.assertIn("creating snapshot failed", self.kind("log"))
+
+    def test_zero_number_aborts(self):
+        self.set(snapper="zero")
+        self.apply()
+        self.aborted()
+
+    def test_unparseable_number_aborts(self):
+        self.set(snapper="junk")
+        self.apply()
+        self.aborted()
+
+    def test_number_without_snapshot_dir_aborts(self):
+        self.set(snapper="nodir")
+        self.apply()
+        self.aborted()
+
+    def test_missing_snapper_reported_and_continues(self):
+        os.unlink(os.path.join(self.bin, "snapper"))
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.kind("snapshot"), [])
+        self.assertEqual(self.kind("nosnapshot"), ["snapper is not set up on this system"])
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+    def test_missing_root_config_reported_and_continues(self):
+        os.unlink(self.root + helper.SNAPPER_CONFIG)
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.calls("snapper"), [])
+        self.assertEqual(len(self.kind("nosnapshot")), 1)
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+
+class LoginSwitch(Sandbox):
+    def stopped(self):
+        self.assertIsNotNone(self.error)
+        self.assertIn("nothing was removed", self.error)
+        self.assertFalse(self.removed())
+        self.assertEqual(self.get("explicit", []), [])
+        self.assertEqual(self.kind("done"), [])
+
+    def test_enable_failure_puts_old_alias_back(self):
+        self.set(systemctl="drop")
+        self.apply()
+        self.stopped()
+        self.assertIn("the previous one was put back", self.error)
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/gdm.service")
+
+    def test_enable_failure_keeps_relative_or_unknown_link_exactly(self):
+        os.unlink(self.root + helper.ALIAS)
+        os.symlink("../../../usr/lib/systemd/system/xdm.service", self.root + helper.ALIAS)
+        self.set(systemctl="drop")
+        self.apply()
+        self.stopped()
+        self.assertEqual(self.alias(), "../../../usr/lib/systemd/system/xdm.service")
+
+    def test_enable_failure_without_previous_alias_leaves_none(self):
+        os.unlink(self.root + helper.ALIAS)
+        self.set(systemctl="fail")
+        self.apply()
+        self.stopped()
+        self.assertIsNone(self.alias())
+
+    def test_enable_success_without_alias_switch_is_rolled_back(self):
+        self.set(systemctl="noop")
+        self.apply()
+        self.stopped()
+        self.assertIn("does not point to sddm.service", self.error)
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/gdm.service")
+
+    def test_alias_only_counts_when_its_unit_exists(self):
+        self.assertEqual(helper.link_unit("/usr/lib/systemd/system/sddm.service"), "sddm.service")
+        self.assertEqual(helper.link_unit("../../../usr/lib/systemd/system/sddm.service"), "sddm.service")
+        self.assertIsNone(helper.link_unit("/usr/lib/systemd/system/xdm.service"))
+        self.assertIsNone(helper.link_unit(None))
+        os.unlink(self.root + helper.ALIAS)
+        os.symlink("/usr/lib/systemd/system/xdm.service", self.root + helper.ALIAS)
+        self.assertIsNone(helper.alias_unit())
+
+    def test_regular_file_alias_is_refused(self):
+        os.unlink(self.root + helper.ALIAS)
+        touch(self.root + helper.ALIAS)
+        self.apply()
+        self.stopped()
+        self.assertIn("is not a link", self.error)
+        self.assertEqual(self.calls("systemctl"), [])
+        self.assertTrue(os.path.isfile(self.root + helper.ALIAS))
+
+    def test_unchanged_manager_with_correct_alias_is_left_alone(self):
+        os.unlink(self.root + helper.ALIAS)
+        os.symlink("/usr/lib/systemd/system/sddm.service", self.root + helper.ALIAS)
+        self.assertIsNone(self.apply(switch_dm=False))
+        self.assertEqual(self.calls("systemctl"), [])
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+    def test_unchanged_manager_with_wrong_alias_is_switched(self):
+        self.assertIsNone(self.apply(switch_dm=False))
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/sddm.service")
+        self.assertIn(["systemctl", "enable", "--force", "sddm.service"], self.calls("systemctl"))
+
+    def test_no_disable_before_enable(self):
+        self.apply()
+        verbs = [c[1] for c in self.calls("systemctl")]
+        self.assertNotIn("disable", verbs)
+
+    def test_final_check_restores_previous_manager(self):
+        self.set(unlink_on_remove=["/usr/lib/systemd/system/sddm.service"])
+        self.apply()
+        self.assertIn("login check failed", self.error)
+        self.assertIn("display-manager.service does not point to sddm.service", self.error)
+        self.assertIn("the previous login screen was put back", self.error)
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/gdm.service")
+        self.assertEqual(self.kind("done"), [])
+
+    def test_install_failure_changes_nothing_else(self):
+        self.set(install_fail=True)
+        self.apply()
+        self.assertIn("pacman failed with code 1", self.error)
+        self.assertEqual(self.calls("systemctl"), [])
+        self.assertFalse(self.removed())
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/gdm.service")
+
+
+class Removal(Sandbox):
+    def test_bulk_failure_falls_back_and_names_leftovers(self):
+        self.set(stuck=["mutter"])
+        self.assertIsNone(self.apply())
+        removals = [c for c in self.calls("pacman") if c[1] == "-Ru" and "--print" not in c]
+        self.assertEqual(removals, [["pacman", "-Ru", "--noconfirm", "--", "gnome-shell", "mutter"],
+                                    ["pacman", "-Ru", "--noconfirm", "--", "gnome-shell"],
+                                    ["pacman", "-Ru", "--noconfirm", "--", "mutter"]])
+        self.assertIn("could not remove mutter, pacman failed with code 1", self.kind("log"))
+        self.assertEqual(self.kind("leftover"), ["mutter"])
+        self.assertEqual(self.kind("done"), ["plasma"])
+        self.assertLess(self.lines.index(["leftover", "mutter"]), self.lines.index(["done", "plasma"]))
+
+    def test_silent_skip_is_checked_even_when_pacman_succeeds(self):
+        self.set(needed=["mutter"])
+        self.assertIsNone(self.apply())
+        self.assertIn(["pacman", "-Ru", "--print", "--print-format", "%n", "--", "mutter"], self.calls("pacman"))
+        self.assertEqual(self.kind("leftover"), [])
+        self.assertIn("kept because installed packages still need them: mutter", self.kind("log"))
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+    def test_needed_and_failed_are_told_apart(self):
+        self.set(needed=["mutter"], stuck=["gnome-shell"])
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.kind("leftover"), ["gnome-shell"])
+
+    def test_unclassifiable_leftovers_are_reported(self):
+        self.set(stuck=["mutter"], print_fail=True)
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.kind("leftover"), ["mutter"])
+
+    def test_failed_check_after_removal_is_a_warning_not_a_false_list(self):
+        self.set(qq_fail=[2])
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.kind("leftover"), [])
+        self.assertEqual(self.kind("warn"), ["could not check which old packages were removed"])
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+    def test_failed_listing_before_removal_removes_nothing(self):
+        self.set(qq_fail=[1])
+        self.assertIsNone(self.apply())
+        self.assertFalse(self.removed())
+        self.assertEqual(self.kind("warn"), ["could not list installed packages, so the old packages were not removed"])
+        self.assertEqual(self.kind("leftover"), [])
+
+    def test_only_installed_targets_are_removed(self):
+        self.assertIsNone(self.apply(remove=["gnome-shell", "not-installed"]))
+        self.assertIn(["pacman", "-Ru", "--noconfirm", "--", "gnome-shell"], self.calls("pacman"))
+        self.assertEqual(self.kind("leftover"), [])
+
+    def test_kept_apps_marked_before_removal(self):
+        self.assertIsNone(self.apply(kept_apps={"nautilus": "files"}))
+        calls = self.calls("pacman")
+        mark = calls.index(["pacman", "-D", "--asexplicit", "--", "nautilus"])
+        first = next(i for i, c in enumerate(calls) if c[1] == "-Ru")
+        self.assertLess(mark, first)
+        self.assertEqual(self.kind("warn"), [])
+
+    def test_kept_app_marking_failure_warns(self):
+        self.set(mark_rc=1)
+        self.assertIsNone(self.apply(kept_apps={"nautilus": "files"}))
+        self.assertEqual(len(self.kind("warn")), 1)
+        self.assertEqual(self.kind("done"), ["plasma"])
+
+    def test_missing_kept_app_warns(self):
+        self.assertIsNone(self.apply(kept_apps={"nautilus": "files", "gone": "x"}))
+        self.assertIn(["pacman", "-D", "--asexplicit", "--", "nautilus"], self.calls("pacman"))
+        self.assertEqual(len(self.kind("warn")), 1)
+
+
+DRIVER = """
+import importlib.machinery
+import importlib.util
+import os
+import sys
+
+sys.path.insert(0, {repo!r})
+loader = importlib.machinery.SourceFileLoader("weka_helper", {helper!r})
+spec = importlib.util.spec_from_loader("weka_helper", loader)
+h = importlib.util.module_from_spec(spec)
+loader.exec_module(h)
+h.ROOT = {root!r}
+h.SAFE_PATH = {bin!r}
+
+
+class S:
+    def exists(self, path):
+        return os.path.exists(h.ROOT + path)
+
+
+sys.stdin.read()
+h.apply_plan(S(), {plan!r}, {{"plasma": None}}, "plasma", "tester")
+open({marker!r}, "w").close()
+"""
+
+
+class Output(Sandbox):
+    def test_lines_cannot_be_forged(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            helper.out("log", "x\ndone\tplasma\rerror\tfake")
+        self.assertEqual(buf.getvalue().count("\n"), 1)
+        self.assertTrue(buf.getvalue().startswith("log\t"))
+
+    def driver(self):
+        driver = os.path.join(self.tmp, "driver.py")
+        self.marker = os.path.join(self.tmp, "finished")
+        with open(driver, "w") as f:
+            f.write(DRIVER.format(repo=ROOT, helper=os.path.join(ROOT, "weka-helper"), root=self.root, bin=self.bin,
+                                  plan=self.PLAN, marker=self.marker))
+        return subprocess.Popen([sys.executable, "-I", driver], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env={"PATH": self.bin}, cwd=self.tmp, start_new_session=True)
+
+    def finished(self, p, err):
+        self.assertEqual(p.returncode, 0, err)
+        self.assertTrue(os.path.exists(self.marker))
+        self.assertTrue(self.removed())
+        self.assertEqual(self.alias(), "/usr/lib/systemd/system/sddm.service")
+
+    def test_closed_ui_does_not_abort_the_change(self):
+        p = self.driver()
+        p.stdout.close()
+        _, err = p.communicate(b"", timeout=120)
+        self.finished(p, err)
+
+    def test_terminal_hangup_and_interrupt_do_not_abort_the_change(self):
+        hold = os.path.join(self.tmp, "hold")
+        self.set(hold=hold)
+        p = self.driver()
+        p.stdin.close()
+        deadline = time.monotonic() + 60
+        while not (os.path.exists(hold) and open(hold).read()):
+            self.assertIsNone(p.poll())
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.01)
+        os.killpg(p.pid, signal.SIGINT)
+        os.killpg(p.pid, signal.SIGHUP)
+        os.unlink(hold)
+        _, err = p.communicate(timeout=120)
+        self.finished(p, err)
+
+
 if __name__ == "__main__":
     unittest.main()
-
-
-class ApplyFailures(unittest.TestCase):
-    def test_failed_removal_and_failed_verification_are_reported(self):
-        from unittest.mock import Mock, patch
-
-        plan = {"install": [], "remove": ["example"], "kept_apps": [], "switch_dm": False}
-        with patch.object(helper, "unit_exists", return_value=True), patch.object(helper, "login_manager"), \
-             patch.object(helper, "autologin", return_value=False), patch.object(helper, "run", return_value=1), \
-             patch.object(helper.plan, "session_file", return_value="session"), patch.object(helper, "out") as report, \
-             patch.object(helper.subprocess, "check_output") as query:
-            query.return_value = "example\n"
-            with self.assertRaisesRegex(RuntimeError, "example"):
-                helper.apply_plan(Mock(), plan, ["plasma"], "plasma", "kiri")
-            query.side_effect = helper.subprocess.CalledProcessError(1, ["pacman", "-Qq"])
-            with self.assertRaises(helper.subprocess.CalledProcessError):
-                helper.apply_plan(Mock(), plan, ["plasma"], "plasma", "kiri")
-            self.assertNotIn(("done", "plasma"), [c.args for c in report.call_args_list])
