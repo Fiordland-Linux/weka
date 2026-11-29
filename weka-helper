@@ -19,26 +19,48 @@ import plan
 ROOT = ""
 SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin"
 LOCK = "/run/weka.lock"
+SNAPPER_CONFIG = "/etc/snapper/configs/root"
 ID = re.compile(r"[a-z0-9-]{1,32}")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 MIN_UID = 1000
 MAX_ARGS = 64
+QUERY_TIMEOUT = 300
 
 
 def out(kind, text=""):
     print(f"{kind}\t{text}", flush=True)
 
 
+def env():
+    return {"PATH": SAFE_PATH, "LC_ALL": "C", "HOME": "/root"}
+
+
 def run(*cmd, check=True):
     out("cmd", " ".join(cmd))
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         errors="replace", env={"PATH": SAFE_PATH, "LC_ALL": "C", "HOME": "/root"})
+                         errors="replace", env=env())
     for line in p.stdout:
         out("log", line.rstrip())
     p.wait()
     if check and p.returncode:
         raise RuntimeError(f"{cmd[0]} failed with code {p.returncode}")
     return p.returncode
+
+
+def query(*cmd):
+    out("cmd", " ".join(cmd))
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", env=env(),
+                           timeout=QUERY_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out("log", f"{cmd[0]} could not run: {e}")
+        return None
+    for line in r.stderr.splitlines():
+        out("log", line)
+    if r.returncode:
+        out("log", f"{cmd[0]} failed with code {r.returncode}")
+        return None
+    return [line.strip() for line in r.stdout.splitlines() if line.strip()]
 
 
 def write(path, text):
@@ -213,15 +235,23 @@ def lock():
     return fd
 
 
+def take_snapshot():
+    if not shutil.which("snapper", path=SAFE_PATH) or not os.path.isfile(ROOT + SNAPPER_CONFIG):
+        out("nosnapshot", "snapper is not set up on this system")
+        return None
+    lines = query("snapper", "-c", "root", "create", "--print-number", "-t", "single", "-c", "important",
+                  "-d", "weka: before desktop change")
+    num = lines[-1] if lines else ""
+    if not (num.isascii() and num.isdigit() and int(num) > 0 and os.path.isdir(f"{ROOT}/.snapshots/{num}/snapshot")):
+        raise RuntimeError("could not take a recovery snapshot, nothing was changed")
+    out("snapshot", num)
+    return num
+
+
 def apply_plan(sysm, p, keep, default, user):
     d = desktops.find(default)
     out("step", "snapshot")
-    if os.path.exists("/usr/bin/snapper"):
-        if run("snapper", "-c", "root", "create", "--print-number", "-t", "single", "-c", "important",
-               "-d", "weka: before desktop change", check=False):
-            out("log", "Snapshot creation failed. No recovery snapshot was confirmed.")
-    else:
-        out("log", "Snapper is unavailable. No recovery snapshot was created.")
+    take_snapshot()
     out("step", "install")
     if p["install"]:
         run("pacman", "-Syuu" if stable() else "-Syu", "--needed", "--noconfirm", "--", *p["install"])
