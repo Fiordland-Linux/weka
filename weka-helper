@@ -6,6 +6,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,13 @@ QUERY_TIMEOUT = 300
 
 
 def out(kind, text=""):
-    print(f"{kind}\t{text}", flush=True)
+    line = f"{kind}\t{text}".replace("\r", " ").replace("\n", " ")
+    try:
+        print(line, flush=True)
+    except BrokenPipeError:
+        fd = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(fd, sys.stdout.fileno())
+        os.close(fd)
 
 
 def env():
@@ -347,6 +354,8 @@ def remove_packages(names):
 
 
 def apply_plan(sysm, p, keep, default, user):
+    for sig in (signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
     d = desktops.find(default)
     unit = plan.DM_UNITS[d["dm"]] + ".service"
     out("step", "snapshot")
