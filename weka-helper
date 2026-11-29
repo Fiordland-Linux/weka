@@ -333,10 +333,18 @@ def remove_packages(names):
     if not targets:
         return [], ""
     if run("pacman", "-Ru", "--noconfirm", "--", *targets, check=False):
+        failed = set()
         for q in targets:
             code = run("pacman", "-Ru", "--noconfirm", "--", q, check=False)
             if code:
+                failed.add(q)
                 out("log", f"could not remove {q}, pacman failed with code {code}")
+        try:
+            retry = [q for q in targets if q not in failed and q in installed_packages()]
+        except RuntimeError:
+            retry = []
+        if retry:
+            run("pacman", "-Ru", "--noconfirm", "--", *retry, check=False)
     try:
         have = installed_packages()
     except RuntimeError:

@@ -352,16 +352,23 @@ if args[0] in ("-Syu", "-Syuu"):
 if args[0] == "-D":
     st["explicit"] = st.get("explicit", []) + targets
     done(st.get("mark_rc", 0))
+
+
+def needed(t):
+    user = st.get("deps", {{}}).get(t)
+    return t in st.get("needed", []) or (user in have and user not in targets)
+
+
 if args[0] == "-Ru" and "--print" in args:
     if st.get("print_fail"):
         done(1)
-    print("\n".join(t for t in targets if t not in st.get("needed", [])))
+    print("\n".join(t for t in targets if not needed(t)))
     done()
 if args[0] == "-Ru":
     if set(targets) & set(st.get("stuck", [])):
         print("error: failed to commit transaction")
         done(1)
-    gone = {{t for t in targets if t not in st.get("needed", [])}}
+    gone = {{t for t in targets if not needed(t)}}
     st["installed"] = sorted(have - gone)
     for path in st.get("unlink_on_remove", []):
         if os.path.exists(ROOT + path):
@@ -625,6 +632,19 @@ class Removal(Sandbox):
         self.assertEqual(self.kind("leftover"), ["mutter"])
         self.assertEqual(self.kind("done"), ["plasma"])
         self.assertLess(self.lines.index(["leftover", "mutter"]), self.lines.index(["done", "plasma"]))
+
+    def test_dependency_skipped_by_fallback_order_is_retried(self):
+        self.set(installed=self.INSTALLED + ["a-lib", "z-broken"], deps={"a-lib": "mutter"}, stuck=["z-broken"])
+        self.assertIsNone(self.apply(remove=["a-lib", "mutter", "z-broken"]))
+        self.assertIn(["pacman", "-Ru", "--noconfirm", "--", "a-lib"], self.calls("pacman"))
+        self.assertNotIn("a-lib", self.get("installed"))
+        self.assertNotIn("mutter", self.get("installed"))
+        self.assertEqual(self.kind("leftover"), ["z-broken"])
+
+    def test_dependency_of_a_failed_package_is_a_leftover(self):
+        self.set(installed=self.INSTALLED + ["a-lib"], deps={"a-lib": "mutter"}, stuck=["mutter"])
+        self.assertIsNone(self.apply(remove=["a-lib", "mutter"]))
+        self.assertEqual(self.kind("leftover"), ["a-lib mutter"])
 
     def test_silent_skip_is_checked_even_when_pacman_succeeds(self):
         self.set(needed=["mutter"])
