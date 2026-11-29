@@ -641,6 +641,13 @@ class Removal(Sandbox):
         self.assertNotIn("mutter", self.get("installed"))
         self.assertEqual(self.kind("leftover"), ["z-broken"])
 
+    def test_fallback_lists_installed_packages_once_per_pass(self):
+        extra = [f"pkg{i}" for i in range(8)]
+        self.set(installed=self.INSTALLED + extra, stuck=["mutter"])
+        self.assertIsNone(self.apply(remove=["mutter", *extra]))
+        self.assertEqual(self.kind("leftover"), ["mutter"])
+        self.assertEqual(self.calls("pacman").count(["pacman", "-Qq"]), 3)
+
     def test_dependency_of_a_failed_package_is_a_leftover(self):
         self.set(installed=self.INSTALLED + ["a-lib"], deps={"a-lib": "mutter"}, stuck=["mutter"])
         self.assertIsNone(self.apply(remove=["a-lib", "mutter"]))
