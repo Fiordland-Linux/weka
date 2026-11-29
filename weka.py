@@ -12,7 +12,7 @@ from PySide6.QtQuick import QQuickWindow
 
 from backend import HERE, Backend
 
-STATES = ["pick", "pick2", "review", "apply", "done", "fail"]
+STATES = ["pick", "pick2", "review", "apply", "done", "partial", "fail"]
 
 
 def shoot(app, engine, outdir, prefix):

@@ -22,6 +22,7 @@ class Backend(QObject):
     stepChanged = Signal()
     logAdded = Signal(str)
     finished = Signal(bool, str)
+    recoveryChanged = Signal()
     _planDone = Signal("QVariantMap", str)
     darkChanged = Signal()
 
@@ -37,6 +38,10 @@ class Backend(QObject):
         self._keep = {}
         self._default = ""
         self._proc = None
+        self._snapshot = ""
+        self._nosnapshot = ""
+        self._leftover = []
+        self._warnings = []
         self._gen = 0
         self._theme = theme
         self._low = system.low_end() if not demo else system.flag(os.environ, "WEKA_LOW_END") is True
@@ -107,6 +112,16 @@ class Backend(QObject):
     @Property("QVariantList", constant=True)
     def steps(self):
         return STEPS
+
+    @Property(str, notify=recoveryChanged)
+    def recovery(self):
+        if self._snapshot:
+            return (f"Snapshot {self._snapshot} was taken before anything changed. To go back, run "
+                    f"sudo fiordland-rollback {self._snapshot} and restart, or pick it under Fiordland snapshots "
+                    "in the boot menu.")
+        if self._nosnapshot:
+            return f"No recovery snapshot was taken ({self._nosnapshot}), so there is no snapshot to go back to."
+        return ""
 
     def _setStep(self, s):
         self._step = s
@@ -188,9 +203,24 @@ class Backend(QObject):
         self._proc.readyReadStandardOutput.connect(self._read)
         self._proc.finished.connect(self._done)
         self._buf = ""
+        self._reset()
+        self._proc.start("pkexec", [HELPER, "apply", *self._args(keep, default, apps)])
+
+    def _reset(self):
         self._error = ""
         self._ok = False
-        self._proc.start("pkexec", [HELPER, "apply", *self._args(keep, default, apps)])
+        self._snapshot = ""
+        self._nosnapshot = ""
+        self._leftover = []
+        self._warnings = []
+        self.recoveryChanged.emit()
+
+    def _summary(self):
+        parts = [w[:1].upper() + w[1:].rstrip(".") + "." for w in self._warnings]
+        if self._leftover:
+            parts.append("These packages could not be removed: " + ", ".join(self._leftover)
+                         + ". The log says why, and you can remove them later.")
+        return " ".join(parts)
 
     def _line(self, line):
         kind, _, text = line.partition("\t")
@@ -205,6 +235,20 @@ class Backend(QObject):
             self.logAdded.emit("error: " + text)
         elif kind == "done":
             self._ok = True
+        elif kind == "snapshot" and text.isascii() and text.isdigit():
+            self._snapshot = text
+            self.recoveryChanged.emit()
+            self.logAdded.emit(f"snapshot {text} taken")
+        elif kind == "nosnapshot":
+            self._nosnapshot = text
+            self.recoveryChanged.emit()
+            self.logAdded.emit(f"no snapshot: {text}")
+        elif kind == "leftover":
+            self._leftover = text.split()
+            self.logAdded.emit("still installed: " + text)
+        elif kind == "warn":
+            self._warnings.append(text)
+            self.logAdded.emit("warning: " + text)
         elif line.strip():
             self.logAdded.emit(line)
 
@@ -214,35 +258,36 @@ class Backend(QObject):
         for line in lines:
             self._line(line)
 
-    def _done(self, code, _status):
+    def _done(self, code, status=QProcess.ExitStatus.NormalExit):
         if self._buf:
             self._line(self._buf)
             self._buf = ""
         if code in (126, 127) and not self._ok:
             self.finished.emit(False, "Authentication was cancelled. Nothing changed.")
             return
-        if not self._ok:
+        if not self._ok or code or status != QProcess.ExitStatus.NormalExit:
             self.finished.emit(False, self._error or f"Something went wrong (code {code}).")
             return
         self._config()
 
     def _config(self):
         self._setStep("config")
+        summary = self._summary()
         try:
             userconf.apply_all(self._home, self._keep, self.logAdded.emit, current=self._current)
         except Exception as e:
             self.logAdded.emit(f"error: {e}")
-            self.finished.emit(True, "Desktops changed, but your config could not be updated fully. Check the log.")
+            self.finished.emit(True, " ".join(filter(None, [
+                "Desktops changed, but your config could not be updated fully. Check the log.", summary])))
             return
-        self.finished.emit(True, "")
+        self.finished.emit(True, summary)
 
     def _fake(self):
         seq = []
         for s in STEPS[:-1]:
             seq += [("step", s), ("cmd", f"pretend {s}"), ("log", "ok")]
         seq.append(("done", self._default))
-        self._ok = False
-        self._error = ""
+        self._reset()
 
         def tick():
             if not seq:

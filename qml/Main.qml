@@ -20,12 +20,15 @@ Window {
     property bool planning: false
     property int page: 0
     property bool ok: false
+    property bool partial: false
     property string message: ""
+    property string demoRecovery: ""
     property string demoState: ""
     property string stepOverride: ""
     readonly property string stepNow: stepOverride || backend.step
+    readonly property string recovery: demoRecovery || backend.recovery
 
-    readonly property var titles: ["pick a desktop", "review changes", "applying", ok ? "all done" : "stopped"]
+    readonly property var titles: ["pick a desktop", "review changes", "applying", ok ? (partial ? "mostly done" : "all done") : "stopped"]
     readonly property var subtitles: [
         "tick what you want installed. anything you untick is removed cleanly.",
         "here is exactly what will happen. your files and other apps stay put.",
@@ -107,6 +110,8 @@ Window {
     function runDemo(name) {
         const cur = Object.assign({}, backend.current)
         stepOverride = ""
+        demoRecovery = ""
+        partial = false
         if (name === "pick") {
             keep = cur
             def = backend.currentDefault
@@ -133,15 +138,30 @@ Window {
         } else if (name === "done") {
             ok = true
             message = ""
+            demoRecovery = "Snapshot 42 was taken before anything changed. To go back, run sudo fiordland-rollback 42 and restart, or pick it under Fiordland snapshots in the boot menu."
+            page = 3
+        } else if (name === "partial") {
+            ok = true
+            partial = true
+            message = "These packages could not be removed: plasma-workspace, kwin. The log says why, and you can remove them later."
+            demoRecovery = "Snapshot 42 was taken before anything changed. To go back, run sudo fiordland-rollback 42 and restart, or pick it under Fiordland snapshots in the boot menu."
             page = 3
         } else if (name === "fail") {
             ok = false
             message = "login screen greetd did not install, nothing was removed."
+            demoRecovery = "No recovery snapshot was taken (snapper is not set up on this system), so there is no snapshot to go back to."
             page = 3
         }
     }
 
     onDemoStateChanged: runDemo(demoState)
+
+    onClosing: close => {
+        if (page === 2) {
+            close.accepted = false
+            snack.show("keep this open until the change finishes")
+        }
+    }
 
     Component.onCompleted: keep = Object.assign({}, backend.current)
 
@@ -155,7 +175,7 @@ Window {
         function onPlanReady(p) { win.plan = p; win.planning = false }
         function onPlanFailed(e) { win.planError = e; win.planning = false }
         function onLogAdded(t) { logModel.append({ t: t }); logView.positionViewAtEnd() }
-        function onFinished(success, msg) { win.ok = success; win.message = msg; win.page = 3 }
+        function onFinished(success, msg) { win.ok = success; win.partial = success && msg !== ""; win.message = msg; win.page = 3 }
     }
 
     ListModel { id: logModel }
@@ -575,15 +595,15 @@ Window {
                                 anchors.fill: parent
                                 sides: win.ok ? 9 : 4
                                 amp: win.ok ? 0.06 : 0.16
-                                color: win.ok ? Theme.primaryContainer : Theme.errorContainer
+                                color: win.partial ? Theme.tertiaryContainer : win.ok ? Theme.primaryContainer : Theme.errorContainer
                                 SpringBehavior on amp { preset: Motion.spatialSlow; eps: 0.002 }
                             }
 
                             Icon {
                                 anchors.centerIn: parent
-                                name: win.ok ? "check" : "close"
+                                name: win.partial ? "warning" : win.ok ? "check" : "close"
                                 size: 64
-                                tint: win.ok ? Theme.primaryContainerOn : Theme.errorContainerOn
+                                tint: win.partial ? Theme.tertiaryContainerOn : win.ok ? Theme.primaryContainerOn : Theme.errorContainerOn
                             }
                         }
 
@@ -594,6 +614,16 @@ Window {
                             role: "bodyL"
                             color: win.ok ? Theme.surfaceOn : Theme.error
                             text: win.message || (win.ok ? "your desktops are set up. restart to log into " + win.nameOf(win.def) + "." : "")
+                        }
+
+                        Txt {
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            role: "bodyM"
+                            color: Theme.surfaceVariantOn
+                            text: win.recovery
                         }
                     }
                 }
