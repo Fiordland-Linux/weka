@@ -19,6 +19,7 @@ import plan
 ROOT = ""
 SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin"
 LOCK = "/run/weka.lock"
+ALIAS = "/etc/systemd/system/display-manager.service"
 SNAPPER_CONFIG = "/etc/snapper/configs/root"
 ID = re.compile(r"[a-z0-9-]{1,32}")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
@@ -248,8 +249,70 @@ def take_snapshot():
     return num
 
 
+def alias_link():
+    try:
+        return os.readlink(ROOT + ALIAS)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise RuntimeError(f"{ALIAS} is not a link, the login screen was not changed and nothing was removed")
+
+
+def link_unit(link):
+    if not link:
+        return None
+    full = ROOT + link if os.path.isabs(link) else os.path.join(ROOT + os.path.dirname(ALIAS), link)
+    return os.path.basename(link) if os.path.isfile(full) else None
+
+
+def alias_unit():
+    try:
+        return link_unit(os.readlink(ROOT + ALIAS))
+    except OSError:
+        return None
+
+
+def put_alias(link):
+    path = ROOT + ALIAS
+    try:
+        if link is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+        else:
+            tmp = path + ".weka-tmp"
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(tmp)
+            os.symlink(link, tmp)
+            os.replace(tmp, path)
+        with contextlib.suppress(OSError):
+            run("systemctl", "daemon-reload", check=False)
+        return alias_link() == link
+    except (OSError, RuntimeError) as e:
+        out("log", f"could not put {ALIAS} back: {e}")
+        return False
+
+
+def switch_dm(unit):
+    before = alias_link()
+    try:
+        run("systemctl", "enable", "--force", unit)
+        if alias_unit() != unit:
+            raise RuntimeError(f"{ALIAS} does not point to {unit}")
+    except BaseException as e:
+        back = put_alias(before)
+        if not isinstance(e, Exception):
+            raise
+        if back:
+            raise RuntimeError(f"could not switch the login screen to {unit} ({e}), the previous one was put back "
+                               "and nothing was removed") from e
+        raise RuntimeError(f"could not switch the login screen to {unit} ({e}) or put the previous one back, "
+                           f"fix {ALIAS} before restarting. nothing was removed") from e
+    return before
+
+
 def apply_plan(sysm, p, keep, default, user):
     d = desktops.find(default)
+    unit = plan.DM_UNITS[d["dm"]] + ".service"
     out("step", "snapshot")
     take_snapshot()
     out("step", "install")
@@ -262,18 +325,10 @@ def apply_plan(sysm, p, keep, default, user):
         raise RuntimeError(f"login screen {d['dm']} did not install, nothing was removed")
     out("step", "login")
     login_manager(d, user, autologin(user))
-    if p["switch_dm"]:
-        # The display-manager alias is replaced by enable --force.
-        unit = plan.DM_UNITS[d["dm"]] + ".service"
-        try:
-            run("systemctl", "enable", "--force", unit)
-            alias = ROOT + "/etc/systemd/system/display-manager.service"
-            if not os.path.isfile(alias) or os.path.basename(os.path.realpath(alias)) != unit:
-                raise RuntimeError("login manager alias did not switch")
-        except (OSError, RuntimeError):
-            if p["old_dm"]:
-                run("systemctl", "enable", "--force", plan.DM_UNITS[p["old_dm"]] + ".service")
-            raise
+    switched, before = False, None
+    if p["switch_dm"] or alias_unit() != unit:
+        before = switch_dm(unit)
+        switched = True
     out("step", "remove")
     if p["remove"]:
         if run("pacman", "-Ru", "--noconfirm", "--", *p["remove"], check=False):
@@ -289,8 +344,18 @@ def apply_plan(sysm, p, keep, default, user):
         if explicit:
             run("pacman", "-D", "--asexplicit", "--", *explicit, check=False)
     out("step", "verify")
-    if not unit_exists(d["dm"]) or not plan.session_file(sysm, d):
-        raise RuntimeError("login check failed; inspect the change log before restarting")
+    problems = []
+    if not unit_exists(d["dm"]):
+        problems.append(f"the {d['dm']} login screen is missing")
+    if not plan.session_file(sysm, d):
+        problems.append(f"the {d['name']} session is missing")
+    if alias_unit() != unit:
+        problems.append(f"{ALIAS} does not point to {unit}")
+    if problems:
+        msg = "login check failed: " + ", ".join(problems)
+        if switched and link_unit(before) and put_alias(before):
+            msg += ". the previous login screen was put back"
+        raise RuntimeError(msg)
     out("done", default)
 
 
