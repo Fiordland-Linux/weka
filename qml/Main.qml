@@ -28,18 +28,18 @@ Window {
     readonly property string stepNow: stepOverride || backend.step
     readonly property string recovery: demoRecovery || backend.recovery
 
-    readonly property var titles: ["pick a desktop", "review changes", "applying", ok ? (partial ? "mostly done" : "all done") : "stopped"]
+    readonly property var titles: ["Pick your desktops", "Review changes", "Applying", ok ? (partial ? "Mostly done" : "All done") : "Stopped"]
     readonly property var subtitles: [
-        "tick what you want installed. anything you untick is removed cleanly.",
-        "here is exactly what will happen. your files and other apps stay put.",
-        "keep this window open and your pc on.",
-        ok ? "restart to use your new setup." : "check the change log before restarting."
+        "Tick what you want installed. Anything you untick is removed cleanly.",
+        "Here is exactly what will happen. Your files and other apps stay put.",
+        "Keep this window open and your PC on.",
+        ok ? "Restart to use your new setup." : "Check the change log before restarting."
     ]
     readonly property var rail: [
-        { icon: "desktop_windows", label: "pick", enabled: page === 1 },
-        { icon: "fact_check", label: "review", enabled: false },
-        { icon: "downloading", label: "apply", enabled: false },
-        { icon: "check_circle", label: "done", enabled: false }
+        { icon: "desktop_windows", label: "Pick", enabled: page === 1 },
+        { icon: "fact_check", label: "Review", enabled: false },
+        { icon: "downloading", label: "Apply", enabled: false },
+        { icon: "check_circle", label: "Done", enabled: false }
     ]
 
     function count() { return Object.keys(keep).length }
@@ -98,12 +98,12 @@ Window {
             return d.name + (p.keep[k] ? "  ·  " + shellName(d, p.keep[k]) : "") + (k === p.default ? "  (default login)" : "")
         })
         return [
-            { h: "heads up", tone: "warn", items: p.warnings || [] },
-            { h: "keeping", tone: "plain", items: kept },
-            { h: "login screen", tone: "plain", items: [p.switch_dm ? "switching " + (p.old_dm || "none") + " to " + p.dm : p.dm + " stays as it is"] },
-            { h: "installing " + p.install.length + " packages", tone: "mono", items: p.install },
-            { h: "removing " + p.remove.length + " packages", tone: "bad", items: p.remove },
-            { h: "apps that came with removed desktops, kept", tone: "plain", items: p.kept_apps.map(function (a) { return a.apps.join(", ") + "  (" + a.pkg + ")" }) }
+            { h: "Heads up", tone: "warn", items: p.warnings || [] },
+            { h: "Keeping", tone: "plain", items: kept },
+            { h: "Login screen", tone: "plain", items: [p.switch_dm ? "Switching " + (p.old_dm || "none") + " to " + p.dm : p.dm + " stays as it is"] },
+            { h: "Installing " + p.install.length + " packages", tone: "mono", items: p.install },
+            { h: "Removing " + p.remove.length + " packages", tone: "bad", items: p.remove },
+            { h: "Apps kept from removed desktops", tone: "plain", items: p.kept_apps.map(function (a) { return a.apps.join(", ") + "  (" + a.pkg + ")" }) }
         ]
     }
 
@@ -159,7 +159,7 @@ Window {
     onClosing: close => {
         if (page === 2) {
             close.accepted = false
-            snack.show("keep this open until the change finishes")
+            snack.show("Keep this open until the change finishes")
         }
     }
 
@@ -236,7 +236,7 @@ Window {
                         id: dry
                         anchors.centerIn: parent
                         role: "labelM"
-                        text: "dry run"
+                        text: "Dry run"
                         color: Theme.tertiaryContainerOn
                     }
                 }
@@ -290,7 +290,7 @@ Window {
                                                 ? (backend.current[modelData.id] || modelData.shells[0].id) : ""
                                             win.setKeep(card.modelData.id, !card.on, s)
                                         }
-                                        onBlocked: snack.show("you need at least one desktop or window manager")
+                                        onBlocked: snack.show("You need at least one desktop or window manager")
                                         onShellPicked: id => win.setKeep(modelData.id, true, id)
                                         onDefaultPicked: win.def = modelData.id
                                     }
@@ -326,7 +326,7 @@ Window {
                                 LoadingIndicator { size: 56 }
                                 Txt {
                                     role: "titleM"
-                                    text: "working out what to change"
+                                    text: "Working out what to change"
                                     color: Theme.surfaceVariantOn
                                 }
                                 Item { Layout.fillWidth: true }
@@ -360,18 +360,11 @@ Window {
                                     anchors.margins: 20
                                     spacing: 14
 
-                                    Icon {
-                                        name: "warning"
-                                        filled: true
-                                        tint: Theme.errorContainerOn
-                                        Layout.alignment: Qt.AlignTop
-                                    }
-
                                     Txt {
                                         Layout.fillWidth: true
                                         wrapMode: Text.WordWrap
                                         color: Theme.errorContainerOn
-                                        text: "you're removing " + win.nameOf(backend.running) + ", which you're using right now. it keeps running until you restart, then you'll log into " + win.nameOf(win.def) + "."
+                                        text: "You're removing " + win.nameOf(backend.running) + ", which you're using right now. It keeps running until you restart, then you'll log into " + win.nameOf(win.def) + "."
                                     }
                                 }
                             }
@@ -452,11 +445,11 @@ Window {
                                     Txt {
                                         Layout.fillWidth: true
                                         role: "titleS"
-                                        text: "also remove apps that came bundled with removed desktops"
+                                        text: "Also remove apps that came with removed desktops"
                                     }
 
                                     FSwitch {
-                                        label: "remove bundled apps"
+                                        label: "Remove bundled apps"
                                         checked: win.removeApps
                                         onToggled: { win.removeApps = !win.removeApps; win.review() }
                                     }
@@ -465,7 +458,7 @@ Window {
 
                             Txt {
                                 visible: win.plan !== null && win.plan.install.length === 0 && win.plan.remove.length === 0 && !win.plan.switch_dm
-                                text: "no packages change. only your settings get updated."
+                                text: "No packages change. Only your settings get updated."
                                 color: Theme.surfaceVariantOn
                             }
 
@@ -533,7 +526,7 @@ Window {
 
                                                 Txt {
                                                     role: "labelL"
-                                                    text: stepPill.modelData
+                                                    text: stepPill.modelData.charAt(0).toUpperCase() + stepPill.modelData.slice(1)
                                                     color: stepPill.done ? Theme.tertiaryContainerOn : stepPill.now ? Theme.primaryContainerOn : Theme.surfaceVariantOn
                                                     anchors.verticalCenter: parent.verticalCenter
                                                 }
@@ -592,6 +585,7 @@ Window {
                             Layout.preferredHeight: 132
 
                             CookieShape {
+                                visible: false
                                 anchors.fill: parent
                                 sides: win.ok ? 9 : 4
                                 amp: win.ok ? 0.06 : 0.16
@@ -601,7 +595,7 @@ Window {
 
                             Icon {
                                 anchors.centerIn: parent
-                                name: win.partial ? "warning" : win.ok ? "check" : "close"
+                                name: win.partial ? "error" : win.ok ? "check" : "close"
                                 size: 64
                                 tint: win.partial ? Theme.tertiaryContainerOn : win.ok ? Theme.primaryContainerOn : Theme.errorContainerOn
                             }
@@ -613,7 +607,7 @@ Window {
                             wrapMode: Text.WordWrap
                             role: "bodyL"
                             color: win.ok ? Theme.surfaceOn : Theme.error
-                            text: win.message || (win.ok ? "your desktops are set up. restart to log into " + win.nameOf(win.def) + "." : "")
+                            text: win.message || (win.ok ? "Your desktops are set up. Restart to log into " + win.nameOf(win.def) + "." : "")
                         }
 
                         Txt {
@@ -660,23 +654,20 @@ Window {
                         PillButton {
                             visible: win.page === 1
                             kind: "outlined"
-                            icon: "arrow_back"
-                            text: "back"
+                            text: "Back"
                             onClicked: win.page = 0
                         }
 
                         PillButton {
                             visible: win.page === 0
-                            icon: "arrow_forward"
-                            text: "review"
+                            text: "Review"
                             enabled: win.count() > 0 && win.changed()
                             onClicked: win.review()
                         }
 
                         PillButton {
                             visible: win.page === 1
-                            text: "apply"
-                            icon: "check"
+                            text: "Apply"
                             enabled: win.plan !== null && !win.planning
                             onClicked: {
                                 logModel.clear()
@@ -688,22 +679,20 @@ Window {
                         PillButton {
                             visible: win.page === 3
                             kind: "text"
-                            icon: "history"
-                            text: "show log"
+                            text: "Show log"
                             onClicked: win.page = 2
                         }
 
                         PillButton {
                             visible: win.page === 3 && win.ok
                             kind: "outlined"
-                            text: "later"
+                            text: "Later"
                             onClicked: Qt.quit()
                         }
 
                         PillButton {
                             visible: win.page === 3
-                            icon: win.ok ? "restart_alt" : "close"
-                            text: win.ok ? "restart now" : "close"
+                            text: win.ok ? "Restart now" : "Close"
                             onClicked: win.ok ? backend.reboot() : Qt.quit()
                         }
                     }

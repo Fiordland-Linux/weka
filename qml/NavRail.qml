@@ -17,28 +17,12 @@ Card {
         anchors.bottomMargin: 20
         spacing: 6
 
-        Item {
+        Logo {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 52
-            Layout.preferredHeight: 52
             Layout.bottomMargin: 18
-
-            CookieShape {
-                anchors.fill: parent
-                sides: 9
-                amp: 0.07
-                color: Theme.tertiaryContainer
-                spin: root.current * 20
-                SpringBehavior on spin { preset: Motion.spatialSlow; eps: 0.2 }
-            }
-
-            Icon {
-                anchors.centerIn: parent
-                name: "widgets"
-                size: 24
-                filled: true
-                tint: Theme.tertiaryContainerOn
-            }
+            Layout.preferredWidth: size
+            Layout.preferredHeight: size
+            size: 36
         }
 
         Repeater {
@@ -66,12 +50,31 @@ Card {
                     SpringBehavior on width { preset: Motion.spatialFast; eps: 0.2 }
                     ColorBehavior on color {}
 
-                    Icon {
+                    Rectangle {
                         anchors.centerIn: parent
-                        name: item.modelData.icon
-                        size: 24
-                        filled: item.on
-                        tint: item.on ? Theme.secondaryContainerOn : Theme.surfaceVariantOn
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: item.index < root.current ? Theme.surfaceOn : "transparent"
+                        border.width: item.index < root.current ? 0 : 1.5
+                        border.color: item.on ? Theme.secondaryContainerOn : Theme.surfaceVariantOn
+                        ColorBehavior on color {}
+
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: item.index < root.current
+                            name: "check"
+                            size: 16
+                            tint: Theme.surface
+                        }
+
+                        Txt {
+                            anchors.centerIn: parent
+                            visible: item.index >= root.current
+                            role: "labelS"
+                            text: item.index + 1
+                            color: item.on ? Theme.secondaryContainerOn : Theme.surfaceVariantOn
+                        }
                     }
                 }
 
