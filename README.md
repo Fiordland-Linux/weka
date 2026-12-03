@@ -13,7 +13,7 @@ python3 weka.py            open the app
 python3 weka.py --dry-run  walk through without changing anything
 ```
 
-Needs `python`, `pyside6`, `qt6-wayland`, `polkit`, `pacman`. Privileged steps go through `weka-helper` with polkit (`dist/lat.apollo44.weka.policy`).
+Needs `python`, `pyside6`, `qt6-wayland`, `polkit`, `pacman`. Privileged steps go through `weka-helper` with polkit (`dist/org.fiordlandlinux.weka.policy`).
 
 ## Tests
 

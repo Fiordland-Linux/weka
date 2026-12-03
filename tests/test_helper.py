@@ -267,11 +267,11 @@ class Userconf(unittest.TestCase):
 
 class Policy(unittest.TestCase):
     def setUp(self):
-        tree = ET.parse(os.path.join(ROOT, "dist", "lat.apollo44.weka.policy"))
+        tree = ET.parse(os.path.join(ROOT, "dist", "org.fiordlandlinux.weka.policy"))
         self.actions = tree.getroot().findall("action")
 
     def test_single_action(self):
-        self.assertEqual([a.get("id") for a in self.actions], ["lat.apollo44.weka.apply"])
+        self.assertEqual([a.get("id") for a in self.actions], ["org.fiordlandlinux.weka.apply"])
 
     def test_requires_admin_never_free(self):
         for a in self.actions:
