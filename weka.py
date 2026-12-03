@@ -57,7 +57,7 @@ def main():
     app.setApplicationName("weka")
     app.setApplicationDisplayName("Desktops")
     app.setDesktopFileName("weka")
-    app.setWindowIcon(QIcon.fromTheme("preferences-desktop"))
+    app.setWindowIcon(QIcon.fromTheme("weka", QIcon(os.path.join(HERE, "qml", "fiordland.svg"))))
     backend = Backend(dry_run=dry, demo=demo, theme=args.theme)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", backend)

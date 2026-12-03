@@ -8,37 +8,37 @@ QtObject {
     property bool lowEnd: false
     property bool symbols: true
 
-    readonly property color primary: dark ? "#9ECAFF" : "#2C6197"
-    readonly property color primaryOn: dark ? "#00325A" : "#FFFFFF"
-    readonly property color primaryContainer: dark ? "#1D4A74" : "#D2E4FF"
-    readonly property color primaryContainerOn: dark ? "#D2E4FF" : "#001C37"
-    readonly property color secondary: dark ? "#BAC8DB" : "#526070"
-    readonly property color secondaryContainer: dark ? "#3A4857" : "#D6E4F7"
-    readonly property color secondaryContainerOn: dark ? "#D6E4F7" : "#101D2A"
-    readonly property color tertiary: dark ? "#86D6CB" : "#006A62"
-    readonly property color tertiaryOn: dark ? "#003733" : "#FFFFFF"
-    readonly property color tertiaryContainer: dark ? "#00504A" : "#A2F2E6"
-    readonly property color tertiaryContainerOn: dark ? "#A2F2E6" : "#00201D"
+    readonly property color primary: dark ? "#D3D6DB" : "#3B4047"
+    readonly property color primaryOn: dark ? "#1B1D20" : "#FFFFFF"
+    readonly property color primaryContainer: dark ? "#3A3E44" : "#DDE0E5"
+    readonly property color primaryContainerOn: dark ? "#EDEEF0" : "#1B1D20"
+    readonly property color secondary: dark ? "#B6BAC0" : "#585C62"
+    readonly property color secondaryContainer: dark ? "#33373C" : "#E1E3E7"
+    readonly property color secondaryContainerOn: dark ? "#E1E3E6" : "#1B1D20"
+    readonly property color tertiary: dark ? "#B6BAC0" : "#585C62"
+    readonly property color tertiaryOn: dark ? "#1B1D20" : "#FFFFFF"
+    readonly property color tertiaryContainer: dark ? "#3A3E44" : "#DDE0E5"
+    readonly property color tertiaryContainerOn: dark ? "#E1E3E6" : "#1B1D20"
     readonly property color error: dark ? "#FFB4AB" : "#BA1A1A"
     readonly property color errorOn: dark ? "#690005" : "#FFFFFF"
     readonly property color errorContainer: dark ? "#93000A" : "#FFDAD6"
     readonly property color errorContainerOn: dark ? "#FFDAD6" : "#410002"
-    readonly property color surface: dark ? "#0E1217" : "#F8F9FF"
-    readonly property color surfaceDim: dark ? "#0E1217" : "#D8DAE0"
-    readonly property color surfaceBright: dark ? "#34383E" : "#F8F9FF"
-    readonly property color surfaceContainerLowest: dark ? "#090D12" : "#FFFFFF"
-    readonly property color surfaceContainerLow: dark ? "#161B21" : "#F2F3F9"
-    readonly property color surfaceContainer: dark ? "#1A1F25" : "#ECEEF4"
-    readonly property color surfaceContainerHigh: dark ? "#252A30" : "#E6E8EE"
-    readonly property color surfaceContainerHighest: dark ? "#30353B" : "#E1E2E8"
-    readonly property color surfaceOn: dark ? "#E1E2E8" : "#191C20"
-    readonly property color surfaceVariantOn: dark ? "#C1C7D0" : "#41474F"
-    readonly property color outline: dark ? "#8B919A" : "#717880"
-    readonly property color outlineVariant: dark ? "#41474F" : "#C1C7D0"
-    readonly property color inverseSurface: dark ? "#E1E2E8" : "#2E3135"
-    readonly property color inverseOnSurface: dark ? "#2E3135" : "#EFF0F7"
-    readonly property color wallTop: dark ? "#0B1B2C" : "#D9E8F8"
-    readonly property color wallBottom: dark ? "#0A1218" : "#EDF3F8"
+    readonly property color surface: dark ? "#1B1C1E" : "#F5F5F6"
+    readonly property color surfaceDim: dark ? "#1B1C1E" : "#D9DADC"
+    readonly property color surfaceBright: dark ? "#3A3C40" : "#F5F5F6"
+    readonly property color surfaceContainerLowest: dark ? "#151617" : "#FFFFFF"
+    readonly property color surfaceContainerLow: dark ? "#1F2022" : "#F0F0F2"
+    readonly property color surfaceContainer: dark ? "#242527" : "#EAEAEC"
+    readonly property color surfaceContainerHigh: dark ? "#2D2E31" : "#E4E4E6"
+    readonly property color surfaceContainerHighest: dark ? "#37383C" : "#DEDEE0"
+    readonly property color surfaceOn: dark ? "#E6E7E9" : "#1B1C1E"
+    readonly property color surfaceVariantOn: dark ? "#B0B3B9" : "#47494E"
+    readonly property color outline: dark ? "#878A90" : "#76787D"
+    readonly property color outlineVariant: dark ? "#45474B" : "#C4C6CA"
+    readonly property color inverseSurface: dark ? "#E6E7E9" : "#2F3032"
+    readonly property color inverseOnSurface: dark ? "#2F3032" : "#F0F0F2"
+    readonly property color wallTop: dark ? "#161718" : "#E4E4E6"
+    readonly property color wallBottom: dark ? "#0B0C0D" : "#F5F5F6"
 
     readonly property real glassAlpha: lowEnd ? 0.94 : 0.72
 
@@ -66,9 +66,9 @@ QtObject {
         titleL: { s: 22, l: 28, w: 600, tight: false },
         titleM: { s: 16, l: 24, w: 600, tight: false },
         titleS: { s: 14, l: 20, w: 600, tight: false },
-        bodyL: { s: 16, l: 24, w: 400, tight: false },
-        bodyM: { s: 14, l: 20, w: 400, tight: false },
-        bodyS: { s: 12, l: 16, w: 400, tight: false },
+        bodyL: { s: 16, l: 24, w: 500, tight: false },
+        bodyM: { s: 14, l: 20, w: 500, tight: false },
+        bodyS: { s: 12, l: 16, w: 500, tight: false },
         labelL: { s: 14, l: 20, w: 600, tight: false },
         labelM: { s: 12, l: 16, w: 600, tight: false },
         labelS: { s: 11, l: 16, w: 600, tight: false },

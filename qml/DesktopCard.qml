@@ -18,7 +18,6 @@ Card {
     signal defaultPicked
 
     readonly property bool wide: info.shells.length > 0
-    readonly property int sides: [4, 6, 8, 9, 12][(info.id.charCodeAt(0) + info.id.length) % 5]
 
     implicitHeight: col.implicitHeight + 36
     selected: on
@@ -70,27 +69,9 @@ Card {
                     Layout.fillWidth: true
                     spacing: 14
 
-                    Item {
-                        Layout.preferredWidth: 52
-                        Layout.preferredHeight: 52
-
-                        CookieShape {
-                            anchors.fill: parent
-                            sides: root.sides
-                            amp: root.on ? 0.09 : 0.02
-                            spin: root.on ? 22 : 0
-                            color: root.on ? Theme.primary : Theme.secondaryContainer
-                            SpringBehavior on amp { preset: Motion.spatialFast; eps: 0.002 }
-                            SpringBehavior on spin { preset: Motion.spatialFast; eps: 0.2 }
-                            ColorBehavior on color {}
-                        }
-
-                        Icon {
-                            anchors.centerIn: parent
-                            name: root.on ? "check" : root.info.kind === "wm" ? "terminal" : "desktop_windows"
-                            size: 24
-                            tint: root.on ? Theme.primaryOn : Theme.secondaryContainerOn
-                        }
+                    CheckMark {
+                        checked: root.on
+                        Layout.alignment: Qt.AlignVCenter
                     }
 
                     ColumnLayout {
@@ -106,7 +87,7 @@ Card {
 
                         Txt {
                             role: "labelM"
-                            text: root.info.kind === "wm" ? "window manager" : "desktop"
+                            text: root.info.kind === "wm" ? "Window manager" : "Desktop"
                             color: Theme.surfaceVariantOn
                         }
                     }
@@ -122,7 +103,7 @@ Card {
                             id: badge
                             anchors.centerIn: parent
                             role: "labelS"
-                            text: root.inUse ? "in use" : "installed"
+                            text: root.inUse ? "In use" : "Installed"
                             color: root.inUse ? Theme.tertiaryContainerOn : Theme.surfaceVariantOn
                         }
                     }
@@ -158,7 +139,7 @@ Card {
                 Txt {
                     visible: root.wide
                     role: "labelM"
-                    text: "shell"
+                    text: "Shell"
                     color: Theme.surfaceVariantOn
                 }
 
@@ -181,8 +162,7 @@ Card {
 
                 Chip {
                     visible: root.canDefault
-                    text: "default login"
-                    icon: "star"
+                    text: "Default login"
                     selected: root.isDefault
                     onClicked: root.defaultPicked()
                 }

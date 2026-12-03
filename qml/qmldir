@@ -20,3 +20,5 @@ Snackbar 1.0 Snackbar.qml
 FScroll 1.0 FScroll.qml
 PageFade 1.0 PageFade.qml
 DesktopCard 1.0 DesktopCard.qml
+Logo 1.0 Logo.qml
+CheckMark 1.0 CheckMark.qml

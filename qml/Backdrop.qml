@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -7,40 +6,18 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.wallTop }
-            GradientStop { position: 1; color: Theme.wallBottom }
+            GradientStop { position: 0.0; color: Theme.dark ? "#161718" : Theme.wallTop }
+            GradientStop { position: 0.55; color: Theme.dark ? "#131415" : Theme.wallTop }
+            GradientStop { position: 1.0; color: Theme.wallBottom }
         }
     }
 
-    Repeater {
-        model: 7
-
-        Rectangle {
-            id: ring
-            required property int index
-            readonly property real d: root.width * 0.95 * (1 - index / 8)
-            x: root.width * 0.62 - d / 2
-            y: root.height * 0.02 - d / 2
-            width: d
-            height: d
-            radius: d / 2
-            color: Qt.alpha(Theme.primary, Theme.dark ? 0.035 : 0.05)
-        }
-    }
-
-    Repeater {
-        model: 7
-
-        Rectangle {
-            id: glow
-            required property int index
-            readonly property real d: root.width * 0.75 * (1 - index / 8)
-            x: root.width * 0.1 - d / 2
-            y: root.height * 0.98 - d / 2
-            width: d
-            height: d
-            radius: d / 2
-            color: Qt.alpha(Theme.tertiary, Theme.dark ? 0.03 : 0.045)
-        }
+    Rectangle {
+        width: parent.width * 1.2
+        height: width
+        x: parent.width * 0.35
+        y: parent.height * 0.25
+        radius: width / 2
+        color: Qt.alpha(Theme.tertiary, 0.06)
     }
 }
