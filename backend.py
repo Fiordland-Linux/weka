@@ -12,6 +12,7 @@ import userconf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = "/usr/lib/weka/weka-helper"
+POLKIT_AGENT = "/usr/lib/fiordland/polkit-agent"
 STEPS = ["snapshot", "install", "login", "remove", "verify", "config"]
 DEMO_CURRENT = {"plasma": None, "hyprland": "crest"}
 
@@ -204,7 +205,11 @@ class Backend(QObject):
         self._proc.finished.connect(self._done)
         self._buf = ""
         self._reset()
-        self._proc.start("pkexec", [HELPER, "apply", *self._args(keep, default, apps)])
+        args = ["pkexec", HELPER, "apply", *self._args(keep, default, apps)]
+        if os.path.exists(POLKIT_AGENT):
+            self._proc.start(POLKIT_AGENT, args)
+        else:
+            self._proc.start(args[0], args[1:])
 
     def _reset(self):
         self._error = ""
